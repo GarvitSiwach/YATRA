@@ -1,11 +1,25 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 
 export const SESSION_COOKIE_NAME = 'yatra_session';
 
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
+let ephemeralSecret: string | null = null;
+
 function getSessionSecret(): string {
-  return process.env.YATRA_SESSION_SECRET || 'local-yatra-session-secret';
+  if (process.env.YATRA_SESSION_SECRET) {
+    return process.env.YATRA_SESSION_SECRET;
+  }
+  // Never fall back to a known secret: anyone could forge sessions with it.
+  // An ephemeral per-process secret keeps the app working (sessions simply
+  // reset on restart) until YATRA_SESSION_SECRET is set in the environment.
+  if (!ephemeralSecret) {
+    ephemeralSecret = randomBytes(32).toString('hex');
+    console.warn(
+      'YATRA_SESSION_SECRET is not set; using an ephemeral session secret. Set it in the environment for stable sessions.'
+    );
+  }
+  return ephemeralSecret;
 }
 
 function sign(payload: string): string {
