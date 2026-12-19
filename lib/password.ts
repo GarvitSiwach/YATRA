@@ -28,6 +28,10 @@ export async function verifyPassword(password: string, storedHash?: string): Pro
   }
 
   const expected = Buffer.from(hash, 'hex');
+  if (expected.length === 0) {
+    return false;
+  }
+
   const actual = (await scrypt(password, salt, expected.length)) as Buffer;
 
   return expected.length === actual.length && timingSafeEqual(expected, actual);

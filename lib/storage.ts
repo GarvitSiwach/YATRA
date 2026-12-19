@@ -78,7 +78,21 @@ function sortByCreatedDesc<T extends { createdAt: string }>(items: T[]): T[] {
   return [...items].sort((first, second) => second.createdAt.localeCompare(first.createdAt));
 }
 
-async function readStore(): Promise<DatabaseFile> {
+// Serialize all store access within this process. Without this, concurrent
+// requests race on the read-modify-write cycle (lost updates) and on the
+// shared temp file used for atomic writes (ENOENT on rename).
+let storeQueue: Promise<unknown> = Promise.resolve();
+
+function withStoreLock<T>(operation: () => Promise<T>): Promise<T> {
+  const run = storeQueue.then(operation, operation);
+  storeQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+async function readStoreUnlocked(): Promise<DatabaseFile> {
   try {
     const raw = await fs.readFile(DATABASE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<DatabaseFile>;
@@ -118,15 +132,22 @@ function normalizeStore(value: Partial<DatabaseFile>): DatabaseFile {
 
 async function writeStore(store: DatabaseFile): Promise<void> {
   await fs.mkdir(path.dirname(DATABASE_PATH), { recursive: true });
-  await fs.writeFile(`${DATABASE_PATH}.tmp`, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-  await fs.rename(`${DATABASE_PATH}.tmp`, DATABASE_PATH);
+  const tempPath = `${DATABASE_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  await fs.writeFile(tempPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+  await fs.rename(tempPath, DATABASE_PATH);
+}
+
+function readStore(): Promise<DatabaseFile> {
+  return withStoreLock(readStoreUnlocked);
 }
 
 async function updateStore<T>(updater: (store: DatabaseFile) => T): Promise<T> {
-  const store = await readStore();
-  const result = updater(store);
-  await writeStore(store);
-  return result;
+  return withStoreLock(async () => {
+    const store = await readStoreUnlocked();
+    const result = updater(store);
+    await writeStore(store);
+    return result;
+  });
 }
 
 export async function readDatabaseFile(): Promise<DatabaseFile> {
@@ -134,15 +155,17 @@ export async function readDatabaseFile(): Promise<DatabaseFile> {
 }
 
 export async function writeDatabaseFile(value: DatabaseFile): Promise<void> {
-  await writeStore({
-    users: value.users.map((user) => normalizeStoredUser(user as StoredUser)),
-    trips: value.trips.map(normalizeTrip),
-    likes: value.likes,
-    follows: value.follows,
-    comments: value.comments,
-    notifications: value.notifications,
-    messages: value.messages
-  });
+  await withStoreLock(() =>
+    writeStore({
+      users: value.users.map((user) => normalizeStoredUser(user as StoredUser)),
+      trips: value.trips.map(normalizeTrip),
+      likes: value.likes,
+      follows: value.follows,
+      comments: value.comments,
+      notifications: value.notifications,
+      messages: value.messages
+    })
+  );
 }
 
 function normalizeItineraryDays(value: unknown): Trip['itineraryDays'] {

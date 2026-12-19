@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 export default function LoginForm(): JSX.Element {
   const [email, setEmail] = useState('');
@@ -9,6 +9,7 @@ export default function LoginForm(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -31,7 +32,12 @@ export default function LoginForm(): JSX.Element {
         return;
       }
 
-      router.push('/dashboard');
+      // Honor the ?next= path set by middleware, but only for internal
+      // paths so it can't be abused as an open redirect.
+      const next = searchParams.get('next');
+      const destination =
+        next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard';
+      router.push(destination);
       router.refresh();
     } catch {
       setError('Network issue. Please try again.');

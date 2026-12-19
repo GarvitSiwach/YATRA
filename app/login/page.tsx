@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 
 import AuthFormShell from '@/components/auth-form-shell';
 import LoginForm from '@/components/login-form';
@@ -19,7 +20,9 @@ export default function LoginPage(): JSX.Element {
         altLabel="Create one"
         altText="No account yet?"
       >
-        <LoginForm />
+        <Suspense>
+          <LoginForm />
+        </Suspense>
       </AuthFormShell>
     </>
   );

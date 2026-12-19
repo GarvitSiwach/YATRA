@@ -17,6 +17,12 @@ export function parseDateOnly(value: string): Date | null {
     return null;
   }
 
+  // Reject overflow dates such as 2026-02-31, which Date silently rolls
+  // over into the next month.
+  if (parsed.toISOString().slice(0, 10) !== value) {
+    return null;
+  }
+
   return parsed;
 }
 
@@ -69,6 +75,9 @@ export function formatHumanDate(value: string): string {
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric'
+    year: 'numeric',
+    // Dates are parsed as UTC midnight; format in UTC so users west of UTC
+    // don't see the previous day.
+    timeZone: 'UTC'
   }).format(date);
 }
